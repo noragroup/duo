@@ -82,7 +82,7 @@ export const SKINS = [
         deck: "duo",
         name: "DUO Basique",
         description: "Le paquet de base, disponible pour tous les joueurs.",
-        folder: "images/duo/",
+        folder: "images/duo/noel/",
         extension: "webp",
         unlock: "default",
         preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
@@ -184,7 +184,7 @@ export const SKINS = [
         deck: "duo-no-mercy",
         name: "DUO No Mercy Basique",
         description: "Le paquet de base du mode No Mercy.",
-        folder: "images/duo-no-mercy/",
+        folder: "images/duo-no-mercy/noel/",
         extension: "webp",
         unlock: "default",
         preview: ["red-7", "blue-draw4", "draw6", "roulette"]
