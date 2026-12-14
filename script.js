@@ -1,4 +1,4 @@
-let currentVersion = "DUO v0.5.6 - ÉVENT NOËL";
+let currentVersion = "DUO v0.5.7 - ÉVENT NOËL";
 
 document.getElementById("version-text").textContent = currentVersion;
 
