@@ -148,15 +148,18 @@ export function computeExpForRank(rank, totalPlayers) {
 }
 
 // Détail de la récompense : une base (le dernier gagne déjà ça) + un bonus de place
-export function computeGameReward(rank, totalPlayers) {
-    const total = computeExpForRank(rank, totalPlayers);
+export function computeGameReward(rank, totalPlayers, durationMs = 0) {
+    const base = computeExpForRank(rank, totalPlayers);
+    const durationBonus = Math.min(300, Math.max(0, Math.floor((Number(durationMs)||0)/60000)*10));
+    const total = base + durationBonus;
     const played = Math.min(LEVEL_CONFIG.expLastPlace, total);
 
     return {
         rank: rank,
         totalPlayers: totalPlayers,
         played: played,
-        placeBonus: total - played,
+        placeBonus: base - played,
+        durationBonus,
         total: total
     };
 }
@@ -171,6 +174,8 @@ function cloneModeStats(raw) {
 export function createEmptyProgress() {
     return {
         exp: 0,
+        infinityLevel: 0,
+        infinityGames: {},
         duoPoints: 0,
         gamesPlayed: 0,
         gamesWon: 0,
@@ -179,7 +184,9 @@ export function createEmptyProgress() {
         stats: {
             byMode: {
                 duo: { ...DEFAULT_MODE_STATS },
-                "duo-no-mercy": { ...DEFAULT_MODE_STATS }
+                "duo-no-mercy": { ...DEFAULT_MODE_STATS },
+                "duo-flip": { ...DEFAULT_MODE_STATS },
+                "duo-infinity": { ...DEFAULT_MODE_STATS }
             },
             winStreak: 0,
             bestWinStreak: 0,
@@ -205,7 +212,9 @@ function mergeWithDefaults(currentProgress) {
             ...(currentProgress?.stats || {}),
             byMode: {
                 duo: cloneModeStats(currentProgress?.stats?.byMode?.duo),
-                "duo-no-mercy": cloneModeStats(currentProgress?.stats?.byMode?.["duo-no-mercy"])
+                "duo-no-mercy": cloneModeStats(currentProgress?.stats?.byMode?.["duo-no-mercy"]),
+                "duo-flip": cloneModeStats(currentProgress?.stats?.byMode?.["duo-flip"]),
+                "duo-infinity": cloneModeStats(currentProgress?.stats?.byMode?.["duo-infinity"])
             }
         }
     };
@@ -260,9 +269,9 @@ export function applyExpGain(currentProgress, expGained) {
 // mode            : "duo" ou "duo-no-mercy"
 // eliminatedCount : (No Mercy) nombre d'adversaires éliminés dans cette partie
 // wasEliminated   : (No Mercy) le joueur a-t-il lui-même été éliminé ?
-export function applyGameReward(currentProgress, { rank, totalPlayers, gameId, mode, eliminatedCount = 0, wasEliminated = false }) {
+export function applyGameReward(currentProgress, { rank, totalPlayers, gameId, mode, eliminatedCount = 0, wasEliminated = false, durationMs = 0 }) {
     const won = rank === 1;
-    const reward = computeGameReward(rank, totalPlayers);
+    const reward = computeGameReward(rank, totalPlayers, durationMs);
 
     const expResult = applyExpGain(currentProgress, reward.total);
     const progress = expResult.progress;
@@ -277,7 +286,7 @@ export function applyGameReward(currentProgress, { rank, totalPlayers, gameId, m
     progress.stats.bestWinStreak = Math.max(progress.stats.bestWinStreak || 0, progress.stats.winStreak);
 
     // Statistiques propres au mode joué
-    if (mode === "duo" || mode === "duo-no-mercy") {
+    if (["duo", "duo-no-mercy", "duo-flip", "duo-infinity"].includes(mode)) {
         const modeStats = cloneModeStats(progress.stats.byMode[mode]);
         modeStats.played += 1;
 

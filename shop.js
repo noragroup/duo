@@ -122,3 +122,70 @@ export function applyLevelRewardsCatchUp(currentProgress) {
         newSkins: missing.map(skin => ({ id: skin.id, name: skin.name }))
     };
 }
+// Collections : seuls les skins existants et vendus sont affichés.
+export const SHOP_BUNDLES = [
+    {
+        id: "gradient",
+        name: "Collection Gradient",
+        skinIds: [
+            "duo-gradient", 
+            "no-mercy-gradient"
+        ]
+    },
+    {
+        id: "groovy",
+        name: "Collection Groovy",
+        skinIds: [
+            "duo-groovy", 
+            "no-mercy-groovy"
+        ]
+    },
+    {
+        id: "christmas",
+        name: "Collection Noël 2026",
+        skinIds: [
+            "duo-christmas", 
+            "no-mercy-christmas"
+        ]
+    },
+    {
+        id: "minimalist-negative",
+        name: "Collection Minimalist Negatif",
+        skinIds: [
+            "duo-minimalist-negative", 
+            "no-mercy-minimalist-negative",
+            "flip-minimalist-negative"
+        ]
+    },
+    {
+        id: "vintage-negative",
+        name: "Collection Vintage Negatif",
+        skinIds: [
+            "duo-vintage-negative", 
+            "no-mercy-vintage-negative",
+            "flip-vintage-negative"
+        ]
+    },
+];
+
+export function getBundleQuote(progress, bundleId) {
+    const bundle = SHOP_BUNDLES.find(b => b.id === bundleId);
+    if (!bundle) return null;
+    const available = [...new Set(bundle.skinIds)].map(getSkinById).filter(s => s && s.unlock === "shop" && s.price > 0);
+    const slots = available;
+    const missing = available.filter(s => !isSkinOwned(progress, s));
+    const subtotal = missing.reduce((n, s) => n + s.price, 0);
+    const price = Math.ceil(subtotal * 0.9);
+    const blocked = missing.some(s => s.parent && !isSkinOwned(progress, getSkinById(s.parent) || { id: s.parent }));
+    return { bundle, slots, available, missing, subtotal, price, blocked };
+}
+export function applyBundlePurchase(current, bundleId, expectedPrice, expectedIds) {
+    const q = getBundleQuote(current, bundleId);
+    if (!q || !q.missing.length || q.blocked || q.price !== expectedPrice || q.missing.map(s => s.id).join(',') !== expectedIds) return { ok: false, error: "changed" };
+    if ((current?.duoPoints || 0) < q.price) return { ok: false, error: "too-expensive" };
+    const progress = { ...createEmptyProgress(), ...current, unlockedSkins: { ...current?.unlockedSkins } };
+    q.missing.forEach(s => { progress.unlockedSkins[s.id] = true; });
+    progress.duoPoints -= q.price;
+    progress.duoPointsSpent = (progress.duoPointsSpent || 0) + q.price;
+    return { ok: true, progress, summary: { name: q.bundle.name, skinId: q.missing[0].id, price: q.price } };
+}

@@ -8,6 +8,8 @@
 // (avec son dossier d'images). La barre de personnalisation l'affichera toute seule.
 
 import { getCardImageName as getNoMercyCardImageName } from "./game/duo-no-mercy.js";
+import { getCardImageName as getFlipCardImageName } from "./game/duo-flip.js";
+import { getCardImageName as getInfinityCardImageName } from "./game/duo-infinity.js";
 
 const STORAGE_EQUIPPED = "duo-equipped-skins"; // { "duo": "duo-base", ... }
 const STORAGE_OWNED = "duo-owned-skins";       // ["id-d-un-skin-debloque", ...]
@@ -42,12 +44,17 @@ export const DECKS = {
         defaultSkinId: "no-mercy-base",
         getCardFileName: getNoMercyCardImageName
     },
-    // Mode pas encore créé : il a déjà son onglet dans la personnalisation
     "duo-flip": {
         name: "DUO Flip",
         logo: "images/duo-flip.webp",
-        comingSoon: true,
-        getCardFileName: () => null
+        defaultSkinId: "flip-base",
+        getCardFileName: getFlipCardImageName
+    },
+    "duo-infinity": {
+        name: "DUO Infinity",
+        logo: "images/duo-infinity.webp",
+        defaultSkinId: "infinity-base",
+        getCardFileName: getInfinityCardImageName
     }
 };
 
@@ -82,7 +89,7 @@ export const SKINS = [
         deck: "duo",
         name: "DUO Basique",
         description: "Le paquet de base, disponible pour tous les joueurs.",
-        folder: "images/duo/noel/",
+        folder: "images/duo/",
         extension: "webp",
         unlock: "default",
         preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
@@ -119,7 +126,7 @@ export const SKINS = [
         description: "Un paquet épuré.",
         folder: "images/duo/minimalist/",
         extension: "webp",
-        unlock: "level", 
+        unlock: "level",
         unlockLevel: 5,
         unlockHint: "Atteins le niveau 5",
         preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
@@ -177,14 +184,74 @@ export const SKINS = [
         unlockHint: "Achetable dans la boutique",
         preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
     },
+    {
+        id: "duo-groovy",
+        deck: "duo",
+        name: "DUO Groovy",
+        description: "Un paquet qui s'inspire de la vibe Groovy des années 70.",
+        folder: "images/duo/groovy/",
+        extension: "webp",
+        unlock: "shop",
+        price: 150,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
+    },
+    {
+        id: "duo-bauhaus",
+        deck: "duo",
+        name: "DUO Bauhaus",
+        description: "Un paquet dans le style graphique Bauhaus.",
+        folder: "images/duo/bauhaus/",
+        extension: "webp",
+        unlock: "shop",
+        price: 150,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
+    },
+    {
+        id: "duo-christmas",
+        deck: "duo",
+        name: "DUO Noël 2026",
+        description: "Le paquet DUO de Noël 2026.",
+        folder: "images/duo/noel/",
+        extension: "webp",
+        unlock: "shop",
+        price: 50,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
+    },
+    {
+        id: "duo-limit",
+        deck: "duo",
+        name: "DUO Limit",
+        description: "Un paquet Duo délimité dans ses contours.",
+        folder: "images/duo/limit/",
+        extension: "webp",
+        unlock: "shop",
+        price: 100,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
+    },
+    {
+        id: "duo-onde",
+        deck: "duo",
+        name: "DUO Ondes",
+        description: "Un paquet Duo qui vibre.",
+        folder: "images/duo/onde/",
+        extension: "webp",
+        unlock: "shop",
+        price: 150,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-reverse", "green-draw2", "draw4"]
+    },
 
     // ----- Paquets DUO No Mercy -----
     {
         id: "no-mercy-base",
         deck: "duo-no-mercy",
-        name: "DUO No Mercy Basique",
+        name: "DUO No Mercy",
         description: "Le paquet de base du mode No Mercy.",
-        folder: "images/duo-no-mercy/noel/",
+        folder: "images/duo-no-mercy/",
         extension: "webp",
         unlock: "default",
         preview: ["red-7", "blue-draw4", "draw6", "roulette"]
@@ -248,7 +315,7 @@ export const SKINS = [
         folder: "images/duo-no-mercy/gradient/",
         extension: "webp",
         unlock: "shop",
-        price: 150,
+        price: 300,
         unlockHint: "Achetable dans la boutique",
         preview: ["red-7", "blue-draw4", "draw6", "roulette"]
     },
@@ -278,6 +345,120 @@ export const SKINS = [
         unlockHint: "Achetable dans la boutique",
         preview: ["red-7", "blue-draw4", "draw6", "roulette"]
     },
+    {
+        id: "no-mercy-groovy",
+        deck: "duo-no-mercy",
+        name: "DUO No Mercy Groovy",
+        description: "Un paquet qui s'inspire de la vibe Groovy des années 70.",
+        folder: "images/duo-no-mercy/groovy/",
+        extension: "webp",
+        unlock: "shop",
+        price: 150,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-draw4", "draw6", "roulette"]
+    },
+    {
+        id: "no-mercy-christmas",
+        deck: "duo-no-mercy",
+        name: "DUO No Mercy Noël 2026",
+        description: "Le paquet DUO No Mercy de Noël 2026.",
+        folder: "images/duo-no-mercy/noel/",
+        extension: "webp",
+        unlock: "shop",
+        price: 50,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-draw4", "draw6", "roulette"]
+    },
+
+    // ----- Paquets DUO Flip -----
+    {
+        id: "flip-base",
+        deck: "duo-flip",
+        name: "DUO Flip",
+        description: "Le paquet de base de DUO Flip, disponible pour tous les joueurs.",
+        folder: "images/duo-flip/",
+        extension: "webp",
+        unlock: "default",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+    {
+        id: "flip-negative",
+        deck: "duo-flip",
+        negative: true,
+        parent: "flip-base",
+        name: "DUO Flip Négatif",
+        description: "Les couleurs inversées, comme un négatif photo.",
+        folder: "images/duo-flip/negative/",
+        extension: "webp",
+        unlock: "level",
+        unlockLevel: 15,
+        unlockHint: "Atteins le niveau 15",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+    {
+        id: "flip-minimalist",
+        deck: "duo-flip",
+        name: "DUO Flip Minimalist",
+        description: "Un paquet épuré pour le mode DUO Flip.",
+        folder: "images/duo-flip/minimalist/",
+        extension: "webp",
+        unlock: "level",
+        unlockLevel: 10,
+        unlockHint: "Atteins le niveau 10",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+    {
+        id: "flip-minimalist-negative",
+        deck: "duo-flip",
+        negative: true,
+        parent: "flip-minimalist",
+        name: "DUO Flip Minimalist Négatif",
+        description: "DUO Flip Minimalist, mais avec les couleurs inversées.",
+        folder: "images/duo-flip/minimalist/negative/",
+        extension: "webp",
+        unlock: "shop",
+        price: 50,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+    {
+        id: "flip-vintage",
+        deck: "duo-flip",
+        name: "DUO Flip Vintage",
+        description: "Un paquet qui rappelle l'ancien temps.",
+        folder: "images/duo-flip/vintage/",
+        extension: "webp",
+        unlock: "level",
+        unlockLevel: 20,
+        unlockHint: "Atteins le niveau 20",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+    {
+        id: "flip-vintage-negative",
+        deck: "duo-flip",
+        negative: true,
+        parent: "flip-vintage",
+        name: "DUO Flip Vintage Négatif",
+        description: "DUO Flip Vintage, avec les couleurs inversées.",
+        folder: "images/duo-flip/vintage/negative/",
+        extension: "webp",
+        unlock: "shop",
+        price: 50,
+        unlockHint: "Achetable dans la boutique",
+        preview: ["red-7", "blue-flip", "pink-skip-all", "roulette"]
+    },
+
+    // ----- Paquets DUO Infinity -----
+    {
+        id: "infinity-base",
+        deck: "duo-infinity",
+        name: "DUO Infinity",
+        description: "Le paquet de base de DUO Infinity, disponible pour tous les joueurs.",
+        folder: "images/duo-infinity/",
+        extension: "webp",
+        unlock: "default",
+        preview: ["red-7", "blue-replay", "draw10", "infinity"]
+    }
 ];
 
 // ---------------------------------------------------------------------------
@@ -647,7 +828,9 @@ function renderSkinTabs() {
     tabs.innerHTML = "";
 
     Object.entries(DECKS).forEach(([deckId, deck]) => {
-        const tab = el("button", "skin-tab", deck.name);
+        const tab = el("button", "skin-tab");
+        const logo=el("img", "skin-tab-logo"); logo.src=deck.logo; logo.alt=""; logo.addEventListener("error",()=>logo.remove());
+        tab.append(logo,el("span", "", deck.name));
         tab.type = "button";
         tab.setAttribute("role", "tab");
 

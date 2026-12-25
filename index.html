@@ -3,200 +3,470 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#24164d">
-    <meta name="robots" content="noindex">
-    <title>DUO — Maintenance</title>
-    <style>
-        * {
-            box-sizing: border-box
-        }
-
-        body {
-            margin: 0;
-            min-height: 100vh;
-            min-height: 100dvh;
-            display: grid;
-            place-items: center;
-            padding: 24px;
-            font-family: system-ui, -apple-system, sans-serif;
-            color: white;
-            background: radial-gradient(ellipse at 10% 90%, #087eaa, transparent 65%), radial-gradient(ellipse at 90% 10%, #a52e99, transparent 60%), #29205b
-        }
-
-        main {
-            width: min(100%, 560px);
-            text-align: center;
-            background: #17132dba;
-            border: 1px solid #ffffff30;
-            border-radius: 28px;
-            padding: clamp(24px, 6vw, 48px);
-            box-shadow: 0 24px 80px #0005
-        }
-
-        #home-logo {
-            margin: 0 0 24px
-        }
-
-        #home-logo img {
-            display: block;
-            width: min(100%, 240px);
-            height: auto;
-            margin: 0 auto;
-            filter: drop-shadow(0 5px 8px #0005)
-        }
-
-        .tag {
-            display: inline-block;
-            background: #ffffff16;
-            border: 1px solid #ffffff30;
-            border-radius: 100px;
-            padding: 8px 16px;
-            font-size: 12px;
-            letter-spacing: .13em;
-            font-weight: 700
-        }
-
-        .dot {
-            display: inline-block;
-            width: 9px;
-            height: 9px;
-            background: #ffca66;
-            border-radius: 50%;
-            margin-right: 8px;
-            animation: pulse 1.8s infinite
-        }
-
-        h1 {
-            font-size: clamp(26px, 6vw, 38px);
-            line-height: 1.15;
-            margin: 24px 0 16px
-        }
-
-        p {
-            color: #e1dff2;
-            line-height: 1.65;
-            margin: 12px 0
-        }
-
-        .version {
-            color: #fff;
-            font-weight: 800
-        }
-
-        .cards {
-            height: 80px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            margin: 25px 0
-        }
-
-        .card {
-            width: 45px;
-            height: 65px;
-            border: 3px solid white;
-            border-radius: 9px;
-            display: grid;
-            place-items: center;
-            font-size: 25px;
-            font-weight: 900;
-            box-shadow: 0 5px 12px #0005;
-            animation: float 2s ease-in-out infinite
-        }
-
-        .card:nth-child(1) {
-            background: #d93c52;
-            --r: -17deg
-        }
-
-        .card:nth-child(2) {
-            background: #7544d8;
-            --r: 0deg;
-            animation-delay: .2s
-        }
-
-        .card:nth-child(3) {
-            background: #008f9d;
-            --r: 17deg;
-            animation-delay: .4s
-        }
-
-        @keyframes float {
-
-            0%,
-            100% {
-                transform: translateY(0) rotate(var(--r))
-            }
-
-            50% {
-                transform: translateY(-8px) rotate(var(--r))
-            }
-        }
-
-        @keyframes pulse {
-            50% {
-                opacity: .35
-            }
-        }
-
-        button {
-            font: inherit;
-            font-weight: 700;
-            color: white;
-            background: #ffffff16;
-            border: 1px solid #ffffff40;
-            border-radius: 12px;
-            padding: 12px 20px;
-            cursor: pointer;
-            margin-top: 12px
-        }
-
-        button:hover {
-            background: #ffffff30
-        }
-
-        button:focus-visible {
-            outline: 3px solid #ffca66;
-            outline-offset: 4px
-        }
-
-        footer {
-            margin-top: 28px;
-            font-size: 12px;
-            color: #d4cce9
-        }
-
-        @media(prefers-reduced-motion:reduce) {
-            * {
-                animation: none !important
-            }
-        }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#6a5acd">
+    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="images/duo-icon.webp">
+    <link rel="stylesheet" href="styles.css">
+    <title>DUO</title>
 </head>
 
 <body>
-    <main>
+
+    <span id="version-text">currentVersion</span>
+
+    <div id="player-name-container">
+
+        <div id="player-name-row">
+
+            <div id="player-name-input-container">
+
+                <input id="player-name" type="text" placeholder="Ton pseudo" maxlength="20">
+
+                <button id="validate-player-name-button" type="button">
+                    ✓
+                </button>
+
+            </div>
+
+            <button id="news-button" type="button">
+                🆕 Nouveautés
+            </button>
+
+        </div>
+
+        <p id="player-name-message"></p>
+
+    </div>
+
+    <div id="players-list-disable">
+        <div id="player-profile">
+
+            <div id="player-profile-name">
+                👤 <span id="player-profile-username">Joueur</span>
+            </div>
+
+            <div id="player-profile-duo-id">
+
+                <span id="player-duo-id"></span>
+
+                <button id="copy-duo-id-button" type="button">
+                    📋
+                </button>
+
+            </div>
+
+        </div>
+
+        <div id="player-friends">
+
+            <div id="player-friends-title">
+                👥 Amis
+            </div>
+
+            <div id="add-friend-row">
+
+                <input id="friend-duo-id-input" type="text" placeholder="DUO-XXXXX" maxlength="9">
+
+                <button id="add-friend-button" type="button">
+                    +
+                </button>
+
+            </div>
+
+            <p id="no-friends-message">
+                Aucun ami pour le moment
+            </p>
+
+            <div id="friends-list"></div>
+
+            <div id="friend-requests-separator"></div>
+
+            <div id="friend-requests">
+
+                <div id="friend-requests-title">
+                    📨 Demandes
+                </div>
+
+                <div id="friend-requests-list"></div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ========================= -->
+    <!-- ÉCRAN D'ACCUEIL -->
+    <!-- ========================= -->
+
+    <div id="home-screen">
+
         <div id="home-logo">
             <img src="images/duo-logo.webp" alt="DUO">
         </div>
-        <div class="tag"><span class="dot" aria-hidden="true"></span>MAINTENANCE EN COURS</div>
-        <h1>On prépare la suite !</h1>
-        <p>DUO est temporairement indisponible pour le déploiement de la mise à jour <span class="version">v0.6</span>.
+
+        <p>
+            ‼️ DUO FLIP ET DUO INFINITY SONT DISPONIBLE ‼️ <br>
+            ⚠️ UNE MAJEURE PARTIE DU SITE EST DÉVELOPPÉE PAR IA ⚠️
         </p>
-        <div class="cards" aria-hidden="true">
-            <div class="card">↻</div>
-            <div class="card">?</div>
-            <div class="card">∞</div>
-        </div>
-        <p>De nouveaux modes de jeu et des nouveautés vous attendent. Revenez dans quelques instants !</p>
-        <p>Merci pour votre patience et joyeux Noël ! 🎄</p>
-        <button type="button" onclick="location.reload()">
-            ↻ Réessayer
+
+        <button id="play-button" type="button">
+            Jouer à DUO !
         </button>
-        <p>PS: Oui, cette page a été générée par IA, on n'y a pensé trop tard pour le développer.</p>
-        <footer>DUO • 25 décembre 2026</footer>
-    </main>
+
+    </div>
+
+    <!-- ========================= -->
+    <!-- POPUP NOUVEAUTÉS -->
+    <!-- ========================= -->
+
+    <div id="news-popup" style="display: none;">
+
+        <div id="news-popup-content">
+
+            <button id="close-news-button">
+                ✕
+            </button>
+
+            <div id="news-tabs">
+
+                <button type="button" class="news-tab active" data-news-tab="updates">
+                    📰 Nouveautés
+                </button>
+
+                <button type="button" class="news-tab" data-news-tab="skins">
+                    🎨 Tous les skins
+                </button>
+
+            </div>
+
+            <div id="news-tab-updates" class="news-tab-panel">
+
+                <section class="news-section">
+                    <img src="images/kwadneuf.webp" alt="Kwad’neuf">
+                    <h2>DUO v0.6</h2>
+                    <p class="news-date">25 Décembre 2026</p>
+                    <ul>
+                        <li>🎮 Deux nouveaux modes de jeu : DUO Flip! et DUO Infinity</li>
+                        <li>🎨 Nouveaux skins de cartes</li>
+                        <li>🏆 Nouveaux succès</li>
+                        <li>🔌 Bugs de déconnexion corrigés : 5 minutes pour reprendre sa partie</li>
+                        <li>🖼️ Amélioration du menu <strong>Skins</strong></li>
+                        <li>🖼️ Amélioration du menu <strong>Boutique</strong></li>
+                        <li>🔔 Contre-DUO corrigé</li>
+                        <li>🃏 Impossible de terminer avec un joker: pénalité de deux cartes</li>
+                    </ul>
+                </section>
+            </div>
+
+            <div id="news-tab-skins" class="news-tab-panel" style="display: none;">
+
+                <h2>🎨 Tous les skins</h2>
+
+                <p class="news-date">
+                    Personnalise tes cartes depuis le menu 🎨 Personnalisation. Certains s'obtiennent en jouant, d'autres
+                    s'achètent dans la 🛒 Boutique avec des points DUO.
+                </p>
+
+                <div id="news-skins-gallery"></div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ========================= -->
+    <!-- CRÉER / REJOINDRE UNE PARTIE -->
+    <!-- ========================= -->
+
+    <div id="connection-screen" style="display: none;">
+
+        <div id="home-logo">
+            <img src="images/duo-logo.webp" alt="DUO">
+        </div>
+
+        <div id="connection-card">
+
+            <button id="host-game-button" type="button">
+                ➕ Créer une partie
+            </button>
+
+            <p id="connection-or">ou</p>
+
+            <div id="join-row">
+
+                <input id="room-code" type="text" placeholder="Code du salon" maxlength="6" autocomplete="off">
+
+                <button id="confirm-join-room" type="button">
+                    Rejoindre
+                </button>
+
+            </div>
+
+            <p id="room-code-message"></p>
+
+        </div>
+
+        <button id="connection-back-button" type="button">
+            ← Retour
+        </button>
+
+    </div>
+
+
+    <!-- ========================= -->
+    <!-- INTERFACE DU JEU -->
+    <!-- ========================= -->
+
+    <div id="game-interface" style="display: none;">
+
+        <button id="back-home-button">
+            🏠 Accueil
+        </button>
+
+        <div id="lobby-content">
+
+            <h1 id="lobby-title">Salon de jeu</h1>
+
+            <div id="room-code-row">
+
+                <h2 id="room-info"></h2>
+
+                <button id="copy-room-code-button" type="button" title="Copier le code du salon">
+                    📋
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <h3>Joueurs</h3>
+
+        <ul id="players-list"></ul>
+
+
+        <!-- Choix du mode (modifiable par l'hôte) + lancement -->
+
+        <div id="lobby-setup">
+
+            <section id="lobby-mode-section">
+
+                <h3 id="lobby-mode-title">🎮 Mode de jeu</h3>
+
+                <p id="lobby-mode-hint"></p>
+
+                <div id="lobby-modes">
+
+                    <div class="mode-card" data-mode="duo">
+
+                        <button type="button" class="mode-card-select" data-mode="duo">
+                            <img src="images/duo-logo.webp" alt="DUO">
+                            <span class="mode-card-name">DUO</span>
+                            <span class="mode-card-description">Le jeu original : vide ta main avant les autres.</span>
+                            <span class="mode-card-badge">✓ Mode choisi</span>
+                        </button>
+
+                        <button type="button" class="rules-button" data-rules="duo">
+                            📖 Règles
+                        </button>
+
+                    </div>
+
+                    <div class="mode-card" data-mode="duo-no-mercy">
+
+                        <button type="button" class="mode-card-select" data-mode="duo-no-mercy">
+                            <img src="images/duo-no-mercy.webp" alt="DUO NO MERCY">
+                            <span class="mode-card-name">DUO No Mercy</span>
+                            <span class="mode-card-description">Attaques cumulables, 7 et 0, et élimination à 25 cartes.</span>
+                            <span class="mode-card-badge">✓ Mode choisi</span>
+                        </button>
+
+                        <button type="button" class="rules-button" data-rules="duo-no-mercy">
+                            📖 Règles
+                        </button>
+
+                    </div>
+
+                    <div class="mode-card" data-mode="duo-flip">
+
+                        <button type="button" class="mode-card-select" data-mode="duo-flip">
+                            <img src="images/duo-flip.webp" alt="DUO FLIP">
+                            <span class="mode-card-name">DUO Flip</span>
+                            <span class="mode-card-description">Les cartes ont deux faces : une carte spéciale retourne toute la table !</span>
+                            <span class="mode-card-badge">✓ Mode choisi</span>
+                        </button>
+
+                        <button type="button" class="rules-button" data-rules="duo-flip">
+                            📖 Règles
+                        </button>
+
+                    </div>
+
+                    <div class="mode-card" data-mode="duo-infinity">
+
+                        <button type="button" class="mode-card-select" data-mode="duo-infinity">
+                            <img src="images/duo-infinity.webp" alt="DUO INFINITY">
+                            <span class="mode-card-name">DUO Infinity</span>
+                            <span class="mode-card-description">Un temps de jeu aussi infini que votre main !</span>
+                            <span class="mode-card-badge">✓ Mode choisi</span>
+                        </button>
+
+                        <button type="button" class="rules-button" data-rules="duo-infinity">
+                            📖 Règles
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+            <button id="start-game">
+                Lancer la partie
+            </button>
+
+            <p id="waiting-for-host" style="display: none;">
+                ⏳ En attente de l'hôte pour lancer la partie…
+            </p>
+
+        </div>
+
+
+        <div id="game-content">
+
+            <!-- Carte sur la table -->
+
+            <div id="discard-section">
+
+                <h3>Carte sur la table</h3>
+
+                <div id="discard-pile"></div>
+
+            </div>
+
+
+            <!-- Tour -->
+
+            <p id="turn-info"></p>
+
+
+            <!-- Ma main -->
+
+            <h3 id="my-hand-title">
+                Ma main
+            </h3>
+
+            <div id="my-hand"></div>
+
+
+            <!-- Actions -->
+
+            <div id="game-actions">
+
+                <button id="draw-card">
+                    Piocher
+                </button>
+
+                <button id="pass-turn">
+                    Passer le tour
+                </button>
+
+            </div>
+
+
+            <p id="status">
+                Connexion...
+            </p>
+
+
+            <!-- Choix de couleur -->
+
+            <div id="color-choice">
+
+                <div id="color-choice-box">
+
+                    <p>Choisis une couleur</p>
+
+                    <div id="color-choice-buttons">
+
+                        <button data-color="red">
+                            🔴
+                        </button>
+
+                        <button data-color="blue">
+                            🔵
+                        </button>
+
+                        <button data-color="green">
+                            🟢
+                        </button>
+
+                        <button data-color="yellow">
+                            🟡
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- UNO -->
+
+            <button id="uno-button" style="display: none;">
+                DUO !
+            </button>
+
+            <div id="duo-announcement">
+
+                <div id="duo-player-name"></div>
+
+                <div id="duo-text">
+                    DUO !
+                </div>
+
+            </div>
+
+
+            <!-- Fin de partie -->
+
+            <div id="winner-message">
+
+                <div id="winner-message-box">
+
+                    <div id="final-ranking"></div>
+
+                    <div id="winner-actions" style="display: none;">
+
+                        <button id="restart-game" type="button" style="display: none;">
+                            🔄 Relancer
+                        </button>
+
+                        <button id="back-to-lobby-button" type="button" style="display: none;">
+                            🚪 Retour au salon
+                        </button>
+
+                    </div>
+
+                    <p id="winner-waiting-host" style="display: none;">
+                        ⏳ L'hôte peut relancer la partie ou retourner au salon.
+                    </p>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <script type="module" src="script.js"></script>
+    <script type="module" src="announcements.js"></script>
+
 </body>
 
 </html>

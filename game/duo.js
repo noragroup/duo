@@ -276,6 +276,7 @@ export function playCard(game, playerId, cardId, playerIds, finishOrder = [], op
         nextPlayer(game, playerIds, finishOrder);
     }
 
+    if (needsColorChoice(card) && hand.length === 0) game.lastEvent.wildPenalty = drawCardsFor(game, playerId, 2);
     return true;
 }
 

@@ -1,4 +1,4 @@
-let currentVersion = "DUO v0.5.7 - ÉVENT NOËL";
+let currentVersion = "DUO v0.6";
 
 document.getElementById("version-text").textContent = currentVersion;
 
@@ -11,6 +11,7 @@ import {
     onValue,
     get,
     onDisconnect,
+    serverTimestamp,
     runTransaction
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-database.js";
 
@@ -19,6 +20,8 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth
 // Les deux moteurs de règles : le mode de la salle décide lequel est utilisé
 import * as duoRules from "./game/duo.js";
 import * as noMercyRules from "./game/duo-no-mercy.js";
+import * as duoFlipRules from "./game/duo-flip.js";
+import * as duoInfinityRules from "./game/duo-infinity.js";
 
 // Skins de cartes (paquets) + barre de personnalisation
 import { getCardImagePath, initSkinSidebar, isSkinNegative, SKINS, DECKS } from "./skins.js";
@@ -38,6 +41,7 @@ let currentRoomStatus = null; // "waiting", "playing" ou "finished"
 let wasMyTurn = false;        // sert à faire vibrer le téléphone quand c'est ton tour
 let hasDrawnThisTurn = false;
 let pendingWildCard = null;
+let infinityBusy = false;
 let finishOrder = [];
 let hasCalledUno = false;
 let drawnCardId = null;
@@ -93,8 +97,19 @@ function isNoMercy() {
     return currentGameMode === "duo-no-mercy";
 }
 
+function isFlip() {
+    return currentGameMode === "duo-flip";
+}
+
+function isInfinity() {
+    return currentGameMode === "duo-infinity";
+}
+
 function getRules() {
-    return isNoMercy() ? noMercyRules : duoRules;
+    if (isNoMercy()) return noMercyRules;
+    if (isFlip()) return duoFlipRules;
+    if (isInfinity()) return duoInfinityRules;
+    return duoRules;
 }
 
 // Met à jour le choix du mode dans le salon (carte sélectionnée + texte d'aide)
@@ -139,14 +154,14 @@ function getRemainingPlayers(playerIds) {
     if (isNoMercy()) {
         return noMercyRules.getActivePlayers(currentGame, playerIds, finishOrder);
     }
-    return playerIds.filter(id => !finishOrder.includes(id));
+    return playerIds.filter(id => !finishOrder.includes(id) && (!isInfinity() || !(currentGame.eliminated || []).includes(id)));
 }
 
 function getFinalRanking(playerIds) {
     if (isNoMercy()) {
         return noMercyRules.getRanking(currentGame, playerIds, finishOrder);
     }
-    return [...finishOrder, ...getRemainingPlayers(playerIds)];
+    return [...finishOrder, ...getRemainingPlayers(playerIds), ...(isInfinity() ? [...(currentGame.eliminated || [])].reverse().filter(id => !finishOrder.includes(id) && playerIds.includes(id)) : [])];
 }
 
 function isEliminated() {
@@ -154,7 +169,7 @@ function isEliminated() {
 }
 
 function isMyTurnNow() {
-    return !!currentGame && getRules().isMyTurn(currentGame, playerId);
+    return !!currentGame && !currentGame.pendingDiscard && getRules().isMyTurn(currentGame, playerId);
 }
 
 function getPlayerName(id) {
@@ -185,6 +200,7 @@ async function saveGame(extra = {}) {
     if (!currentRoomCode || !currentGame) return;
 
     const updates = { hands: currentGame.hands, ...extra };
+    if (extra.status === "finished") updates.finishedAt = getServerTime();
     const shared = getSharedGame();
 
     for (const key of Object.keys(shared)) {
@@ -225,6 +241,7 @@ initAccount({
 
         await update(ref(db, `users/${playerId}`), { username: savedName });
         document.getElementById("status").textContent = "Connecté à Firebase";
+        await resumeRoom();
     }
 }).catch((error) => {
     console.error("Erreur de connexion :", error);
@@ -288,7 +305,7 @@ async function createRoom() {
     });
 
     const playerRef = ref(db, `rooms/${roomCode}/players/${playerId}`);
-    onDisconnect(playerRef).remove();
+
 
     currentRoomCode = roomCode;
     currentHostId = playerId;
@@ -299,6 +316,7 @@ async function createRoom() {
     document.getElementById("room-info").textContent = `Salon : ${roomCode}`;
     applyModeUI();
 
+    startPresence(roomCode);
     listenToRoom();
 }
 
@@ -343,7 +361,7 @@ async function joinRoom() {
 
     const playerRef = ref(db, `rooms/${roomCode}/players/${playerId}`);
     await set(playerRef, { name: playerName, joinedAt: Date.now() });
-    onDisconnect(playerRef).remove();
+
 
     currentRoomCode = roomCode;
     roomSnapshotReceived = false;
@@ -353,7 +371,56 @@ async function joinRoom() {
     document.getElementById("room-info").textContent = `Salon : ${roomCode}`;
     applyModeUI();
 
+    startPresence(roomCode);
     listenToRoom();
+}
+
+// Présence : Firebase enregistre la coupure, les clients encore présents expirent le délai.
+let stopPresence = null, presenceDisconnect = null, expiryTimer = null;
+const GRACE_MS = 300000;
+function startPresence(code) {
+    localStorage.setItem("duo-resume-room", JSON.stringify({ code, uid: playerId }));
+    const path = ref(db, `rooms/${code}/players/${playerId}/disconnectedAt`);
+    stopPresence?.();
+    stopPresence = onValue(ref(db, ".info/connected"), async snap => {
+        if (!snap.val() || currentRoomCode !== code) return;
+        try {
+            presenceDisconnect = onDisconnect(path);
+            await presenceDisconnect.set(serverTimestamp());
+            await set(path, null);
+        } catch (e) { console.error("Présence", e); }
+    });
+    clearInterval(expiryTimer);
+    expiryTimer = setInterval(() => expirePlayers(code), 5000);
+}
+async function expirePlayers(code) {
+    if (currentRoomCode !== code || !Object.values(roomPlayers).some(p => p.disconnectedAt && getServerTime() - p.disconnectedAt >= GRACE_MS)) return;
+    try {
+        await runTransaction(ref(db, `rooms/${code}`), room => {
+            if (!room?.players?.[playerId]) return;
+            const expired = Object.keys(room.players).filter(id => id !== playerId && room.players[id].disconnectedAt && getServerTime() - room.players[id].disconnectedAt >= GRACE_MS);
+            if (!expired.length) return;
+            for (const id of expired) delete room.players[id];
+            if (!room.players[room.hostId]) room.hostId = Object.keys(room.players)[0];
+            return room;
+        });
+    } catch (e) { console.error("Expiration", e); }
+}
+async function resumeRoom() {
+    let saved; try { saved = JSON.parse(localStorage.getItem("duo-resume-room")); } catch { return; }
+    if (!saved || saved.uid !== playerId || currentRoomCode) return;
+    try {
+        const room = (await get(ref(db, `rooms/${saved.code}`))).val();
+        const member = room?.players?.[playerId];
+        if (!member || (member.disconnectedAt && getServerTime() - member.disconnectedAt >= GRACE_MS)) { localStorage.removeItem("duo-resume-room"); return; }
+        currentRoomCode = saved.code; currentGameMode = room.mode; roomSnapshotReceived = false;
+        document.getElementById("home-screen").style.display = "none";
+        document.getElementById("connection-screen").style.display = "none";
+        document.getElementById("game-interface").style.display = "block";
+        document.body.classList.add("in-game");
+        document.getElementById("room-info").textContent = `Salon : ${saved.code}`;
+        startPresence(saved.code); listenToRoom();
+    } catch (e) { console.warn("Reconnexion impossible", e); }
 }
 
 function checkMissedUno() {
@@ -463,12 +530,15 @@ function listenToRoom() {
                 if (!isFirstSnapshot) {
                     const message = describeGameEvent(lastEvent, room.game);
                     if (message) showToast(message);
+                    if (lastEvent.type === "flip" && currentGameMode === "duo-flip") showSpecialAnimation("FLIP !");
+                    if (lastEvent.type === "infinity" && currentGameMode === "duo-infinity") showSpecialAnimation(getPlayerName(lastEvent.playerId) + " INFINITY!");
+                    if (lastEvent.wildPenalty) showToast(getPlayerName(lastEvent.playerId) + " termine avec un Wild : +" + lastEvent.wildPenalty);
                 }
             }
 
             currentGame = {
                 ...room.game,
-                hands: room.hands || {},
+                hands: Object.fromEntries((room.game.order || Object.keys(room.hands || {})).filter(id => room.players?.[id]).map(id => [id, room.hands?.[id] || []])),
                 deck: room.game.deck || [],
                 discardPile: room.game.discardPile || [],
                 eliminated: room.game.eliminated || [],
@@ -499,7 +569,7 @@ function listenToRoom() {
 
             // Joueurs partis en cours de partie
             const currentPlayerIds = Object.keys(room.players || {});
-            const gamePlayerIds = Object.keys(currentGame.hands || {});
+            const gamePlayerIds = (room.game.order || Object.keys(room.hands || {})).filter(id => room.hands?.[id] || !finishOrder.includes(id));
             const leftPlayers = gamePlayerIds.filter(id => !currentPlayerIds.includes(id));
 
             if (leftPlayers.length > 0) {
@@ -511,12 +581,14 @@ function listenToRoom() {
 
                 // On garde l'ordre de placement d'origine (getPlayerIds), pas l'ordre alphabétique
                 // de Firebase, sinon le calcul du tour suivant serait décalé par rapport à la vraie table
-                const remainingPlayerIds = getPlayerIds().filter(id => currentGame.hands[id]);
+                const remainingPlayerIds = getPlayerIds().filter(id => currentGame.hands[id] && !finishOrder.includes(id) && !currentGame.eliminated.includes(id));
+                currentGame.order = getPlayerIds().filter(id => currentPlayerIds.includes(id));
 
                 // Si le joueur qui devait choisir la couleur est parti, la roulette est annulée
                 const rouletteCancelled = !!currentGame.pendingRoulette
                     && leftPlayers.includes(currentGame.pendingRoulette.playerId);
                 if (rouletteCancelled) currentGame.pendingRoulette = null;
+                if (isInfinity()) { currentGame.discardChoices = (currentGame.discardChoices || []).filter(x => !leftPlayers.includes(x.playerId)); currentGame.pendingDiscard = currentGame.discardChoices[0] || null; }
 
                 // Seul l'hôte écrit, pour éviter que tous les clients écrivent en même temps
                 if (room.hostId === playerId) {
@@ -527,6 +599,7 @@ function listenToRoom() {
                         ];
                         await update(roomRef, {
                             status: "finished",
+                            finishedAt: getServerTime(),
                             finishOrder: ranking,
                             hands: currentGame.hands,
                             "game/currentPlayer": remainingPlayerIds[0],
@@ -543,7 +616,9 @@ function listenToRoom() {
                     await update(roomRef, {
                         hands: currentGame.hands,
                         "game/currentPlayer": currentGame.currentPlayer,
+                        "game/order": currentGame.order,
                         "game/pendingRoulette": currentGame.pendingRoulette || null,
+                        ...(isInfinity() ? { "game/pendingDiscard": currentGame.pendingDiscard || null, "game/discardChoices": currentGame.discardChoices || [] } : {}),
                         "game/unoCalled": currentGame.unoCalled,
                         "game/unoRequired": currentGame.unoRequired
                     });
@@ -557,6 +632,7 @@ function listenToRoom() {
             displayPlayers(room.players, room.hostId);
             updateBackgroundColor();
             checkPendingRoulette();
+            checkInfinityDiscard();
         }
 
         if (room.game?.discardPile) {
@@ -576,6 +652,7 @@ function listenToRoom() {
             updateUnoButton();
             updateBackgroundColor();
             checkPendingRoulette();
+            checkInfinityDiscard();
             displayPlayers(room.players, room.hostId);
             updateHostUI(room.hostId);
         }
@@ -694,6 +771,10 @@ function displayPlayers(players, hostId) {
         cardsElement.textContent = cards;
 
         li.append(badgeElement, nameElement, cardsElement);
+        if (!finished && id !== playerId && !eliminated && rank < 0 && hand?.length === 1 && !currentGame.unoCalled?.[id]) {
+            const counter = document.createElement("button"); counter.type = "button"; counter.textContent = "Contre-DUO !"; counter.className = "counter-duo";
+            counter.onclick = () => counterDuo(id); li.append(counter);
+        }
         list.appendChild(li);
     });
 }
@@ -779,11 +860,48 @@ function showToast(message) {
     toastTimeout = setTimeout(() => { toast.style.opacity = "0"; }, 3000);
 }
 
-const COLOR_NAMES = { red: "rouge", blue: "bleu", green: "vert", yellow: "jaune" };
+const COLOR_NAMES = {
+    red: "rouge", blue: "bleu", green: "vert", yellow: "jaune",
+    pink: "rose", purple: "violet", turquoise: "turquoise", orange: "orange"
+};
 
 function describeGameEvent(event, game) {
     const name = getPlayerName(event.playerId);
     const target = event.targetPlayerId ? getPlayerName(event.targetPlayerId) : "";
+    if (event.type === "counter_duo") return `${name} : Contre-DUO ! ${target} pioche ${event.count}`;
+    if (isInfinity() && event.type === "revive") return `${name} réanime ${target}`;
+    if (isInfinity() && event.type === "kill") return event.blockedTargets?.includes(event.targetPlayerId) ? `🛡️ ${target} bloque l’élimination` : `💀 ${name} élimine ${target}`;
+    if (isInfinity() && event.type === "infinity") return `♾️ ${name} gagne instantanément !`;
+
+    // DUO Flip
+    if (isFlip()) {
+        const colorName = COLOR_NAMES[event.color] || "";
+
+        switch (event.type) {
+            case "skip":
+                return `🚫 ${name} fait passer le tour de ${target}`;
+            case "skip_all":
+                return `⏭️ ${name} passe tout le monde`;
+            case "reverse":
+                return target
+                    ? `🔄 ${name} inverse le sens : ${target} passe son tour`
+                    : `🔄 ${name} inverse le sens du jeu`;
+            case "plus1":
+                return `➕ ${target} se prend +1 (${name}) et passe son tour`;
+            case "plus5":
+                return `➕ ${target} se prend +${event.count ?? 5} (${name}) et passe son tour`;
+            case "wild_plus2":
+                return `🌈 ${target} se prend +${event.count ?? 2} (${name}) et passe son tour${colorName ? ` · couleur : ${colorName}` : ""}`;
+            case "wild":
+                return `🌈 ${name} choisit la couleur ${colorName}`;
+            case "roulette":
+                return `🎰 ${name} choisit ${colorName} : ${target} pioche ${event.count ?? 0} carte(s) et passe son tour`;
+            case "flip":
+                return `🔃 ${name} retourne toutes les cartes ! Nouvelle couleur : ${colorName}`;
+            default:
+                return null;
+        }
+    }
 
     // DUO classique
     if (!isNoMercy()) {
@@ -887,6 +1005,7 @@ async function startGame() {
     // Ici on remplace tout le nœud game (nouvelle partie, on efface cardPlayed, etc.)
     await update(roomRef, {
         status: "playing",
+        finishedAt: null,
         finishOrder: [],
         gameId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, // identifie la partie
         startedAt: getServerTime(),                                         // sert à refuser l'EXP des parties trop courtes
@@ -916,7 +1035,7 @@ function canPlayerPlay(card) {
     if (!hand) return false;
 
     // Une roulette attend sa couleur : on ne peut rien jouer
-    if (currentGame.pendingRoulette) return false;
+    if (currentGame.pendingRoulette || currentGame.pendingDiscard) return false;
 
     const topCard = currentGame.discardPile[currentGame.discardPile.length - 1];
 
@@ -931,6 +1050,8 @@ function canPlayerPlay(card) {
 
 function cardNeedsColor(card) {
     if (isNoMercy()) return noMercyRules.needsColorChoice(card);
+    if (isFlip()) return duoFlipRules.needsColorChoice(card);
+    if (isInfinity()) return duoInfinityRules.needsColorChoice(card);
     return card.type === "wild" || card.type === "draw4";
 }
 
@@ -947,11 +1068,14 @@ function cardNeedsRotate(card) {
 // Tri de la main : d'abord par couleur (rouge, bleu, vert, jaune, puis les cartes sans
 // couleur comme les jokers), puis par valeur/type à l'intérieur d'une même couleur.
 // C'est un tri purement visuel : il ne modifie jamais la main envoyée par le serveur.
-const HAND_COLOR_ORDER = { red: 0, blue: 1, green: 2, yellow: 3 };
+const HAND_COLOR_ORDER = {
+    red: 0, blue: 1, green: 2, yellow: 3,                 // DUO / DUO No Mercy / Flip (face claire)
+    pink: 0, purple: 1, turquoise: 2, orange: 3           // DUO Flip (face sombre)
+};
 const HAND_TYPE_ORDER = {
-    skip: 10, reverse: 11, draw2: 12,       // cartes "+X / action" de couleur
-    draw4_color: 13, discard_all: 14, skip_all: 15, // cartes spéciales No Mercy de couleur
-    wild: 100, draw4: 101, draw6: 102, draw10: 103, roulette: 104 // jokers (sans couleur)
+    skip: 10, reverse: 11, draw2: 12, plus1: 12,   // cartes "+X / action" de couleur
+    draw4_color: 13, plus5: 13, discard_all: 14, skip_all: 15, flip: 16, // cartes spéciales de couleur
+    wild: 100, draw4: 101, wild_plus2: 101, draw6: 102, draw10: 103, roulette: 104 // jokers (sans couleur)
 };
 
 function getHandSortKey(card) {
@@ -990,7 +1114,14 @@ function displayMyHand(hand) {
 
     const sortedHand = sortHandForDisplay(hand);
 
+    let group, lastColor;
     sortedHand.forEach(card => {
+        const color = card.color || "wild";
+        if (color !== lastColor) {
+            group = document.createElement("div"); group.className = "hand-color-group";
+            const label = document.createElement("div"); label.className = "hand-color-label"; label.textContent = (COLOR_NAMES[color] || "WILD").toUpperCase();
+            group.appendChild(label); container.appendChild(group); lastColor = color;
+        }
         const imagePath = getCardImage(card);
         const cardElement = document.createElement("img");
         cardElement.src = imagePath;
@@ -1006,7 +1137,7 @@ function displayMyHand(hand) {
 
         cardElement.addEventListener("click", () => handleCardClick(card));
 
-        container.appendChild(cardElement);
+        group.appendChild(cardElement);
     });
 
     container.scrollLeft = previousScroll;
@@ -1021,12 +1152,17 @@ function displayMyHand(hand) {
 
 // Clic sur une carte : on demande d'abord les choix nécessaires (couleur / cible)
 async function handleCardClick(card) {
-    if (!currentGame || !isMyTurnNow() || isEliminated()) return;
+    if (!currentGame || !isMyTurnNow() || isEliminated() || infinityBusy) return;
     if (!canPlayerPlay(card)) return;
 
     if (cardNeedsColor(card)) {
         pendingWildCard = card;
         showColorChoice();
+        return;
+    }
+
+    if (isInfinity()) {
+        await continueInfinityChoice(card, {});
         return;
     }
 
@@ -1056,8 +1192,9 @@ async function playSelectedCard(card, options = {}) {
     playCardSound();
     hasDrawnThisTurn = false;
 
+    for (const [id, hand] of Object.entries(currentGame.hands)) { if (hand.length === 1) currentGame.unoRequired[id] = true; }
     // Un joueur a-t-il fini ? La partie est-elle terminée ?
-    const extra = updateFinishOrder();
+    const extra = currentGame.pendingDiscard ? {} : updateFinishOrder();
 
     displayMyHand(currentGame.hands[playerId]);
     displayDiscardCard(currentGame.discardPile[currentGame.discardPile.length - 1]);
@@ -1067,6 +1204,11 @@ async function playSelectedCard(card, options = {}) {
     updateBackgroundColor();
 
     await saveGame(extra);
+    if (isInfinity()) {
+        checkInfinityDiscard();
+        const viewed = rules.getViewedHand?.(currentGame, playerId);
+        if (viewed) showInfinityCards("Main de " + getPlayerName(options.targetPlayerId), viewed, null, null);
+    }
 
     await set(ref(db, `rooms/${currentRoomCode}/game/cardPlayed`), {
         playerId: playerId,
@@ -1078,8 +1220,13 @@ async function playSelectedCard(card, options = {}) {
 
 // Met à jour finishOrder et retourne ce qu'il faut sauvegarder en plus de la partie
 function updateFinishOrder() {
+    if (isInfinity() && currentGame.instantWinner) {
+        const winner = currentGame.instantWinner;
+        finishOrder = [...new Set([winner, ...getFinalRanking(getPlayerIds())])];
+        return { finishOrder, status: "finished" };
+    }
     for (const id of Object.keys(currentGame.hands)) {
-        if (currentGame.hands[id]?.length === 0 && !finishOrder.includes(id)) {
+        if (currentGame.hands[id]?.length === 0 && !finishOrder.includes(id) && (!isInfinity() || !(currentGame.eliminated || []).includes(id))) {
             finishOrder.push(id);
         }
     }
@@ -1130,7 +1277,7 @@ function listenToMyHand() {
 
 // Image d'une carte : dépend du mode de jeu ET du skin équipé (voir skins.js)
 function getCardImage(card) {
-    return getCardImagePath(currentGameMode, card);
+    return isInfinity() ? duoInfinityRules.getCardImagePath(card) : getCardImagePath(currentGameMode, card);
 }
 
 // Réaffiche les cartes déjà à l'écran (quand le joueur change de skin en pleine partie)
@@ -1189,6 +1336,12 @@ function updateBackgroundColor() {
     if (currentGame?.currentColor === "green") { startColor = "#209425"; endColor = "#57dd5e"; }
     if (currentGame?.currentColor === "yellow") { startColor = "#b48305"; endColor = "#e0b423"; }
 
+    // DUO Flip, face sombre : couleurs "inversées" (rose, violet, turquoise, orange)
+    if (currentGame?.currentColor === "pink") { startColor = "#ad1457"; endColor = "#f06292"; }
+    if (currentGame?.currentColor === "purple") { startColor = "#4a148c"; endColor = "#9575cd"; }
+    if (currentGame?.currentColor === "turquoise") { startColor = "#00695c"; endColor = "#4db6ac"; }
+    if (currentGame?.currentColor === "orange") { startColor = "#e65100"; endColor = "#ffb74d"; }
+
     // Skin "négatif" équipé pour ce mode : le fond suit aussi, en couleurs inversées
     if (isSkinNegative(currentGameMode)) {
         startColor = invertHexColor(startColor);
@@ -1220,7 +1373,7 @@ document.getElementById("draw-card")?.addEventListener("click", async () => {
     let turnIsOver = false;
     let eliminated = false;
 
-    if (isNoMercy()) {
+    if (isNoMercy() || (isInfinity() && hadAttackStack)) {
         drawnCards = result.drawn;
         eliminated = result.eliminated;
         turnIsOver = result.endsTurn || result.eliminated;
@@ -1254,7 +1407,7 @@ document.getElementById("draw-card")?.addEventListener("click", async () => {
 });
 
 document.getElementById("pass-turn")?.addEventListener("click", async () => {
-    if (!currentGame || !isMyTurnNow() || !hasDrawnThisTurn) return;
+    if (!currentGame || !isMyTurnNow() || !hasDrawnThisTurn || (isInfinity() && currentGame.stackCount > 0)) return;
 
     const playerIds = getPlayerIds();
     hasDrawnThisTurn = false;
@@ -1319,6 +1472,8 @@ function displayTurnInfo() {
 
     if (finished) {
         message = "🏁 Partie terminée";
+    } else if (currentGame.pendingDiscard) {
+        message = currentGame.pendingDiscard.playerId === playerId ? "Choisis les cartes à défausser" : `${getPlayerName(currentGame.pendingDiscard.playerId)} choisit ses cartes à défausser`;
     } else if (isEliminated()) {
         message = "💀 Tu as été éliminé... Tu regardes la fin de la partie.";
     } else if (finishOrder.includes(playerId)) {
@@ -1331,7 +1486,7 @@ function displayTurnInfo() {
         className = isMyTurn ? "my-turn" : "other-turn";
     } else if (currentId === playerId) {
         isMyTurn = true;
-        message = isNoMercy() && stack > 0
+        message = (isNoMercy() || isInfinity()) && stack > 0
             ? `💥 Attaque ! Contre-attaque ou pioche ${stack} cartes`
             : "🟢 C'est ton tour !";
         className = "my-turn";
@@ -1342,7 +1497,7 @@ function displayTurnInfo() {
         message = `⏳ C'est au tour de ${currentName}`;
         if (iAmNext) message += " — tu joues juste après !";
         else if (nextId) message += ` · ensuite : ${getPlayerName(nextId)}`;
-        if (isNoMercy() && stack > 0) message += ` (cumul : +${stack})`;
+        if ((isNoMercy() || isInfinity()) && stack > 0) message += ` (cumul : +${stack})`;
 
         if (iAmNext) className = "other-turn next-turn";
     }
@@ -1370,10 +1525,10 @@ function updateGameButtons() {
     const roulettePending = !!currentGame.pendingRoulette;
 
     drawButton.disabled = !myTurn || hasDrawnThisTurn || roulettePending;
-    passButton.disabled = !myTurn || !hasDrawnThisTurn || roulettePending;
+    passButton.disabled = !myTurn || !hasDrawnThisTurn || roulettePending || (isInfinity() && stack > 0);
 
     // Sous une attaque, piocher = encaisser tout le cumul
-    drawButton.textContent = (isNoMercy() && myTurn && stack > 0) ? `Piocher +${stack}` : "Piocher";
+    drawButton.textContent = ((isNoMercy() || isInfinity()) && myTurn && stack > 0) ? `Piocher +${stack}` : "Piocher";
 }
 
 function updateUnoButton() {
@@ -1409,16 +1564,33 @@ let rouletteChoiceActive = false;
 const NEGATIVE_COLOR_LABELS = { red: "ROUGE", blue: "BLEU", green: "VERT", yellow: "JAUNE" };
 const NORMAL_COLOR_EMOJIS = { red: "🔴", blue: "🔵", green: "🟢", yellow: "🟡" };
 
+// DUO Flip a deux palettes de couleur (une par face) : les boutons de choix de couleur
+// suivent la face actuellement en jeu (currentGame.side).
+const LIGHT_PALETTE = ["red", "blue", "green", "yellow"];
+const DARK_PALETTE = ["pink", "purple", "turquoise", "orange"];
+const DARK_COLOR_EMOJIS = { pink: "🩷", purple: "🟣", turquoise: "🩵", orange: "🟠" };
+
+function getActiveColorPalette() {
+    if (isFlip() && currentGame?.side === "dark") return DARK_PALETTE;
+    return LIGHT_PALETTE;
+}
+
 function updateColorChoiceButtons() {
     const container = document.getElementById("color-choice-buttons");
     if (!container) return;
 
-    const negative = isSkinNegative(currentGameMode);
+    const palette = getActiveColorPalette();
+    const isDarkPalette = palette === DARK_PALETTE;
+
+    // Les libellés "négatifs" ne concernent que la palette claire pour l'instant
+    const negative = !isDarkPalette && isSkinNegative(currentGameMode);
     container.classList.toggle("negative", negative);
 
-    container.querySelectorAll("button[data-color]").forEach(button => {
-        const color = button.dataset.color;
-        button.textContent = negative ? NEGATIVE_COLOR_LABELS[color] : NORMAL_COLOR_EMOJIS[color];
+    container.querySelectorAll("button[data-color]").forEach((button, index) => {
+        const color = palette[index];
+        button.dataset.color = color;
+        button.textContent = COLOR_NAMES[color].toUpperCase();
+        button.style.cssText += `;background:${({ red: '#b91c1c', blue: '#174cce', green: '#16783c', yellow: '#9b7200', pink: '#ad1457', purple: '#6b21a8', turquoise: '#087e80', orange: '#b94d08' })[color]};color:white;font-size:clamp(11px,2.5vw,16px);font-weight:800;width:auto;min-width:72px;padding:12px 8px;border-radius:8px;`;
     });
 }
 
@@ -1496,7 +1668,8 @@ document.querySelectorAll("#color-choice button").forEach(button => {
         pendingWildCard = null;
         hideColorChoice();
 
-        await playSelectedCard(card, { color: color });
+        if (isInfinity()) await continueInfinityChoice(card, { color });
+        else await playSelectedCard(card, { color: color });
     });
 });
 
@@ -1619,7 +1792,7 @@ document.addEventListener("click", (event) => {
     if (!isMobileLayout()) return;
     if (!event.isTrusted) return; // clics déclenchés par le code (ex : lien vers la boutique) : on les laisse passer
     // la pastille ouvre la fenêtre Niveaux ; les fenêtres au premier plan gardent leurs propres boutons
-    if (event.target.closest("#level-chip, #winner-message, #color-choice, #choice-modal, #rules-popup, #news-popup, #account-popup, #achievements-popup")) return;
+    if (event.target.closest("#level-chip, #winner-message, #color-choice, #choice-modal, #infinity-choice, #rules-popup, #news-popup, #account-popup, #achievements-popup")) return;
 
     const outside = [...document.querySelectorAll("#skin-sidebar.open, #levels-sidebar.open, #shop-sidebar.open")]
         .filter(sidebar => !sidebar.contains(event.target));
@@ -1800,6 +1973,87 @@ const MODE_RULES = {
             },
             DUO_CALL_RULE
         ]
+    },
+
+    "duo-flip": {
+        title: "🔃 Règles de DUO Flip",
+        sections: [
+            {
+                title: "🎯 But du jeu",
+                items: [
+                    "Chaque joueur reçoit 7 cartes. Le but est de poser toutes tes cartes le plus vite possible.",
+                    "Pas de règle de la pitié ici : tu peux avoir autant de cartes que tu veux en main.",
+                    "Un joueur qui a posé toutes ses cartes est classé. La partie continue jusqu'à ce qu'il ne reste qu'un seul joueur."
+                ]
+            },
+            {
+                title: "🃏 Les cartes ont deux faces",
+                items: [
+                    "Chaque carte a une face claire et une face sombre. Toute la table joue toujours sur la même face en même temps.",
+                    "La carte 🔃 Flip retourne instantanément toutes les cartes encore en jeu (mains, pioche, défausse) sur leur autre face.",
+                    "Après un Flip, la couleur de la table devient celle de l'autre face de la carte qui vient d'être posée.",
+                    "Pose une carte de la même couleur, du même chiffre ou du même symbole que la carte sur la table."
+                ]
+            },
+            {
+                title: "☀️ Face claire",
+                items: [
+                    "Couleurs : rouge, bleu, vert, jaune.",
+                    "🚫 Passe, 🔄 Inversion (à 2 joueurs, elle fait passer le tour de l'adversaire), ➕ +1.",
+                    "🌈 Joker : tu choisis la couleur. 🌈 Joker +2 : tu choisis la couleur, le joueur suivant pioche 2 cartes et passe son tour."
+                ]
+            },
+            {
+                title: "🌙 Face sombre",
+                items: [
+                    "Les couleurs changent de teinte : rouge devient rose, bleu devient violet, vert devient turquoise, jaune devient orange.",
+                    "⏭️ Passe Tout le Monde (remplace Passe) : tous les autres joueurs sont passés, tu rejoues. ➕ +5 (remplace +1).",
+                    "🌈 Joker : comme en face claire. 🎰 Roulette (remplace Joker +2) : tu choisis la couleur toi-même (pas le joueur suivant), puis le joueur suivant pioche jusqu'à obtenir une carte de cette couleur et passe son tour."
+                ]
+            },
+            DUO_CALL_RULE
+        ]
+    },
+
+    "duo-infinity": {
+        title: "🔃 Règles de DUO Infinity",
+        sections: [
+            {
+                title: "🎯 But du jeu",
+                items: [
+                    "Chaque joueur reçoit 7 cartes. Le but est de poser toutes tes cartes le plus vite possible.",
+                    "Vivez une expérience No Mercy avec encore moins de pitié, et tout ça avec une limite infinie de cartes!",
+                    "Un joueur qui a posé toutes ses cartes est classé. La partie continue jusqu'à ce qu'il ne reste qu'un seul joueur."
+                ]
+            },
+            {
+                title: "🃏 Poser une carte",
+                items: [
+                    "Plein de nouvelles cartes font leur apparition, certaines déjà vues dans d'autres modes de jeu, et d'autres qui sont... originales.",
+                    "Vous pouvez poser vos cartes, tant que celles si peuvent l'être: même couleur, même chiffre ou juste une carte WILD."
+                ]
+            },
+            {
+                title: "💥 Nouvelles attaques",
+                items: [
+                    "Re-découvrez les +2 et +4 habituels, accompagnés de +1, +6, +8 et +10, pour bien faire comprendre à vos adversaires que vous n'êtes pas là pour rire!",
+                    "Mais découvrez aussi les nouveaux +4: Un plus +4 ciblé et un +4 général. Soit vous choisissez avec qui vous faites la guerre, soit vous la faites contre tout le monde",
+                    "Déjà eu envie de voir le paquet de votre adversaire se doubler? Alors faites le avec la carte x2!",
+                    "Et si vous avez un peu de chances, peut-être vous allez pouvoir utiliser la carte ÉLIMINATION."
+                ]
+            },
+            {
+                title: "💖 Aides disponibles",
+                items: [
+                    "Les cartes soustraction arrivent pour vous retirer 1 à 2 cartes de votre choix lorsqu'elles sont jouées.",
+                    "Utilisez la carte Oeil pour connaître le jeu d'un de vos adversaires, ou la carte Vol pour lui en voler une carte.",
+                    "Vous avez peur de vous prendre un cumul de carte trop élevé? Alors utilisez la carte Bouclier pour annuler la prochaine action vous visant!",
+                    "Sinon jouez la carte RÉANIMATION pour réanimer un joueur éliminé.",
+                    "Ou peut-être aurez vous la chance de joueur la carte INFINIE pour gagner instantanément votre partie?"
+                ]
+            },
+            DUO_CALL_RULE
+        ]
     }
 };
 
@@ -1963,6 +2217,9 @@ document.getElementById("back-home-button")?.addEventListener("click", async () 
     }
 
     const roomCode = currentRoomCode;
+    localStorage.removeItem("duo-resume-room");
+    stopPresence?.(); stopPresence = null; clearInterval(expiryTimer);
+    await presenceDisconnect?.cancel().catch(console.error);
 
     // Arrête d'écouter la salle et ma main
     if (unsubscribeRoom) { unsubscribeRoom(); unsubscribeRoom = null; }
@@ -2411,4 +2668,75 @@ async function loadFriendRequests() {
             await loadFriendRequests();
         });
     });
+}
+// Interactions génériques des modes créés avec DUO MODE CREATOR.
+async function continueInfinityChoice(card, options) {
+    const interaction = duoInfinityRules.getCardInteraction(card);
+    if (interaction.choosePlayer && !options.targetPlayerId) {
+        const opponents = (interaction.revive ? (currentGame.eliminated || []).filter(id => getPlayerIds().includes(id)) : duoInfinityRules.getActivePlayers(currentGame, getPlayerIds(), finishOrder)).filter(id => id !== playerId && (!interaction.chooseCard || currentGame.hands[id]?.length));
+        showChoiceModal("Choisis un joueur", opponents.map(id => ({ label: getPlayerName(id), onSelect: () => continueInfinityChoice(card, { ...options, targetPlayerId: id }) })).concat([{ label: "Annuler", onSelect: () => { } }]));
+        return;
+    }
+    if (interaction.chooseCard && !options.targetCardId) {
+        showInfinityCards("Choisis la carte à voler", currentGame.hands[options.targetPlayerId] || [], 1, ids => continueInfinityChoice(card, { ...options, targetCardId: ids[0] }));
+        return;
+    }
+    if (infinityBusy || !isMyTurnNow()) return;
+    infinityBusy = true;
+    try { if (!await playSelectedCard(card, options)) showToast("Action impossible : réessaie."); }
+    finally { infinityBusy = false; checkInfinityDiscard(); }
+}
+function showInfinityCards(title, cards, count, submit, mandatory = false) {
+    document.getElementById("infinity-choice")?.remove();
+    const overlay = document.createElement("div"); overlay.id = "infinity-choice"; overlay.setAttribute("role", "dialog"); overlay.setAttribute("aria-modal", "true"); overlay.setAttribute("aria-label", title);
+    const panel = document.createElement("section"); panel.className = "infinity-panel";
+    const heading = document.createElement("h2"); heading.textContent = title; panel.append(heading);
+    const grid = document.createElement("div"); grid.className = "infinity-grid"; panel.append(grid);
+    const selected = new Set();
+    const confirm = document.createElement("button"); confirm.textContent = count === null ? "Fermer" : `Valider (0/${count})`; confirm.disabled = count !== null && count !== 0;
+    for (const card of cards) {
+        const b = document.createElement("button"); b.className = "infinity-card"; b.type = "button";
+        const img = document.createElement("img"); img.src = getCardImage(card); img.alt = duoInfinityRules.getCardImageName(card); b.append(img); grid.append(b);
+        if (count === null) { b.disabled = true; continue; }
+        b.onclick = () => { if (selected.has(card.id)) selected.delete(card.id); else if (selected.size < count) selected.add(card.id); b.classList.toggle("selected", selected.has(card.id)); b.setAttribute("aria-pressed", String(selected.has(card.id))); confirm.disabled = selected.size !== count; confirm.textContent = `Valider (${selected.size}/${count})`; };
+    }
+    confirm.onclick = async () => { overlay.remove(); if (submit) await submit([...selected]); };
+    const actions = document.createElement("div"); actions.className = "infinity-actions"; actions.append(confirm); panel.append(actions);
+    if (!mandatory && count !== null) { const cancel = document.createElement("button"); cancel.textContent = "Annuler"; cancel.onclick = () => overlay.remove(); actions.append(cancel); }
+    overlay.append(panel); document.body.append(overlay);
+}
+function checkInfinityDiscard() {
+    const pending = isInfinity() && currentRoomStatus === "playing" && currentGame?.pendingDiscard;
+    const existing = document.getElementById("infinity-choice");
+    if (!pending || pending.playerId !== playerId) { if (existing?.dataset.mandatory) existing.remove(); return; }
+    if (infinityBusy || existing?.dataset.mandatory) return;
+    const hand = currentGame.hands[playerId] || [];
+    showInfinityCards("Choisis les cartes à défausser", hand, Math.min(pending.count, hand.length), async ids => {
+        infinityBusy = true;
+        try {
+            if (duoInfinityRules.resolveDiscardChoice(currentGame, playerId, ids)) {
+                const extra = currentGame.pendingDiscard ? {} : updateFinishOrder();
+                await saveGame(extra);
+                displayMyHand(currentGame.hands[playerId]); displayTurnInfo(); updateGameButtons(); updateUnoButton();
+            }
+        } finally { infinityBusy = false; checkInfinityDiscard(); }
+    }, true);
+    document.getElementById("infinity-choice").dataset.mandatory = "true";
+}
+
+function showSpecialAnimation(message) {
+    const node = document.createElement('div'); node.textContent = message; node.setAttribute('role', 'status');
+    Object.assign(node.style, { position: 'fixed', inset: '0', display: 'grid', placeItems: 'center', zIndex: '99999', pointerEvents: 'none', color: 'white', fontSize: 'clamp(32px,9vw,100px)', fontWeight: '900', textAlign: 'center', textShadow: '0 0 25px #a855f7, 0 4px 12px #000', background: 'rgba(30,10,60,.55)' }); document.body.append(node);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) node.animate([{ opacity: 0, transform: 'scale(.7) rotate(-8deg)' }, { opacity: 1, transform: 'scale(1.05)' }, { opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.1)' }], { duration: 1600 }); setTimeout(() => node.remove(), 1600);
+}
+async function counterDuo(id) {
+    if (!currentRoomCode || id === playerId) return;
+    try {
+        const result = await runTransaction(ref(db, `rooms/${currentRoomCode}`), room => {
+            if (!room || room.status !== 'playing' || !room.players?.[playerId] || room.finishOrder?.includes(id) || room.game?.eliminated?.includes(id) || room.hands?.[id]?.length !== 1 || room.game.unoCalled?.[id]) return;
+            const g = room.game; g.deck ||= []; g.discardPile ||= []; let count = 0;
+            for (let i = 0; i < 2; i++) { if (!g.deck.length && g.discardPile.length > 1) { g.deck = g.discardPile.splice(0, g.discardPile.length - 1); getRules().shuffleDeck(g.deck); } if (!g.deck.length) break; room.hands[id].push(g.deck.pop()); count++; }
+            if (!count) return; delete (g.unoRequired || {})[id]; delete (g.unoCalled || {})[id]; g.lastEvent = { type: 'counter_duo', playerId, targetPlayerId: id, count, timestamp: Date.now() }; return room;
+        }); if (result.committed) showToast('Contre-DUO !');
+    } catch (e) { console.error(e); showToast('Contre-DUO impossible.'); }
 }

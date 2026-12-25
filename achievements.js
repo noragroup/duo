@@ -34,7 +34,9 @@ export function getTier(tierId) {
 export const ACHIEVEMENT_CATEGORIES = [
     { id: "general", name: "Général", icon: "🌟" },
     { id: "duo", name: "DUO", icon: "🎴" },
-    { id: "duo-no-mercy", name: "DUO No Mercy", icon: "😈" }
+    { id: "duo-no-mercy", name: "DUO No Mercy", icon: "😈" },
+    { id: "duo-flip", name: "DUO Flip!", icon: "🔄" },
+    { id: "duo-infinity", name: "DUO Infinity", icon: "♾️" }
 ];
 
 function totalSkinsForDeck(deckId) {
@@ -48,7 +50,9 @@ export function createEmptyStats() {
     return {
         byMode: {
             duo: { ...DEFAULT_MODE_STATS },
-            "duo-no-mercy": { ...DEFAULT_MODE_STATS }
+            "duo-no-mercy": { ...DEFAULT_MODE_STATS },
+            "duo-flip": { ...DEFAULT_MODE_STATS },
+            "duo-infinity": { ...DEFAULT_MODE_STATS }
         },
         winStreak: 0,
         bestWinStreak: 0,
@@ -89,7 +93,9 @@ export function buildStats(progress) {
         bestWinStreak: stats.bestWinStreak || 0,
         byMode: {
             duo: cloneModeStats(stats.byMode?.duo),
-            "duo-no-mercy": cloneModeStats(stats.byMode?.["duo-no-mercy"])
+            "duo-no-mercy": cloneModeStats(stats.byMode?.["duo-no-mercy"]),
+            "duo-flip": cloneModeStats(stats.byMode?.["duo-flip"]),
+            "duo-infinity": cloneModeStats(stats.byMode?.["duo-infinity"])
         },
         ownedSkinsCount,
         ownedSkinsByDeck,
@@ -157,18 +163,6 @@ export const ACHIEVEMENTS = [
         check: stats => stats.byMode.duo.won >= 1 && stats.byMode["duo-no-mercy"].won >= 1
     },
     {
-        id: "friends-3", category: "general", tier: "bronze", icon: "👥",
-        name: "Sociable", description: "Ajoute 3 amis.",
-        check: stats => stats.friendsCount >= 3,
-        progress: stats => ({ current: stats.friendsCount, target: 3 })
-    },
-    {
-        id: "friends-10", category: "general", tier: "silver", icon: "👥",
-        name: "Pilier de la communauté", description: "Ajoute 10 amis.",
-        check: stats => stats.friendsCount >= 10,
-        progress: stats => ({ current: stats.friendsCount, target: 10 })
-    },
-    {
         id: "account-linked", category: "general", tier: "silver", icon: "🔐",
         name: "Compte sécurisé", description: "Crée un compte pour sauvegarder ta progression.",
         check: stats => stats.accountLinked
@@ -195,18 +189,6 @@ export const ACHIEVEMENTS = [
         name: "Styliste", description: "Possède 5 skins différents.",
         check: stats => stats.ownedSkinsCount >= 5,
         progress: stats => ({ current: stats.ownedSkinsCount, target: 5 })
-    },
-    {
-        id: "skins-all-duo", category: "general", tier: "gold", icon: "👗",
-        name: "Garde-robe DUO complète", description: "Possède tous les skins du paquet DUO.",
-        check: stats => (stats.ownedSkinsByDeck.duo || 0) >= totalSkinsForDeck("duo"),
-        progress: stats => ({ current: stats.ownedSkinsByDeck.duo || 0, target: totalSkinsForDeck("duo") })
-    },
-    {
-        id: "skins-all-no-mercy", category: "general", tier: "gold", icon: "👗",
-        name: "Garde-robe No Mercy complète", description: "Possède tous les skins du paquet DUO No Mercy.",
-        check: stats => (stats.ownedSkinsByDeck["duo-no-mercy"] || 0) >= totalSkinsForDeck("duo-no-mercy"),
-        progress: stats => ({ current: stats.ownedSkinsByDeck["duo-no-mercy"] || 0, target: totalSkinsForDeck("duo-no-mercy") })
     },
 
     // ----- DUO -----
@@ -260,7 +242,17 @@ export const ACHIEVEMENTS = [
         name: "Bourreau", description: "Gagne 50 parties en No Mercy.",
         check: stats => stats.byMode["duo-no-mercy"].won >= 50,
         progress: stats => ({ current: stats.byMode["duo-no-mercy"].won, target: 50 })
-    }
+    },
+    { id: "duo-flip-played-1", category: "duo-flip", tier: "bronze", icon: "🔄", name: "Découverte Flip", description: "Termine une partie Flip.", check: s => s.byMode["duo-flip"].played >= 1, progress: s => ({ current: s.byMode["duo-flip"].played, target: 1 }) },
+    { id: "duo-flip-won-1", category: "duo-flip", tier: "bronze", icon: "🔄", name: "Première victoire Flip", description: "Gagne 1 partie(s) Flip.", check: s => s.byMode["duo-flip"].won >= 1, progress: s => ({ current: s.byMode["duo-flip"].won, target: 1 }) },
+    { id: "duo-flip-won-10", category: "duo-flip", tier: "silver", icon: "🔄", name: "Expert Flip", description: "Gagne 10 partie(s) Flip.", check: s => s.byMode["duo-flip"].won >= 10, progress: s => ({ current: s.byMode["duo-flip"].won, target: 10 }) },
+    { id: "duo-flip-won-50", category: "duo-flip", tier: "gold", icon: "🔄", name: "Maître Flip", description: "Gagne 50 partie(s) Flip.", check: s => s.byMode["duo-flip"].won >= 50, progress: s => ({ current: s.byMode["duo-flip"].won, target: 50 }) },
+    { id: "duo-flip-maxPlayersWon-4", category: "duo-flip", tier: "silver", icon: "🔄", name: "Quatuor Flip", description: "Gagne une partie Flip à 4 joueurs ou plus.", check: s => s.byMode["duo-flip"].maxPlayersWon >= 4, progress: s => ({ current: s.byMode["duo-flip"].maxPlayersWon, target: 4 }) },
+    { id: "duo-infinity-played-1", category: "duo-infinity", tier: "bronze", icon: "♾️", name: "Découverte Infinity", description: "Termine une partie Infinity.", check: s => s.byMode["duo-infinity"].played >= 1, progress: s => ({ current: s.byMode["duo-infinity"].played, target: 1 }) },
+    { id: "duo-infinity-won-1", category: "duo-infinity", tier: "bronze", icon: "♾️", name: "Première victoire Infinity", description: "Gagne 1 partie(s) Infinity.", check: s => s.byMode["duo-infinity"].won >= 1, progress: s => ({ current: s.byMode["duo-infinity"].won, target: 1 }) },
+    { id: "duo-infinity-won-10", category: "duo-infinity", tier: "silver", icon: "♾️", name: "Expert Infinity", description: "Gagne 10 partie(s) Infinity.", check: s => s.byMode["duo-infinity"].won >= 10, progress: s => ({ current: s.byMode["duo-infinity"].won, target: 10 }) },
+    { id: "duo-infinity-won-50", category: "duo-infinity", tier: "gold", icon: "♾️", name: "Maître Infinity", description: "Gagne 50 partie(s) Infinity.", check: s => s.byMode["duo-infinity"].won >= 50, progress: s => ({ current: s.byMode["duo-infinity"].won, target: 50 }) },
+    { id: "duo-infinity-maxPlayersWon-4", category: "duo-infinity", tier: "silver", icon: "♾️", name: "Quatuor Infinity", description: "Gagne une partie Infinity à 4 joueurs ou plus.", check: s => s.byMode["duo-infinity"].maxPlayersWon >= 4, progress: s => ({ current: s.byMode["duo-infinity"].maxPlayersWon, target: 4 }) }
 ];
 
 export function getAchievementById(id) {

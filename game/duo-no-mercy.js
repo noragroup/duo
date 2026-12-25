@@ -635,6 +635,7 @@ export function playCard(game, playerId, cardId, playerIds = [], finishOrder = [
         nextPlayer(game, playerIds, finishOrder);
     }
 
+    if (isWildCard(card) && hand.length === 0) { let count=0; for(let i=0;i<2;i++){const c=drawFromDeck(game);if(c){hand.push(c);count++;}} game.lastEvent.wildPenalty=count; resetUnoFlags(game,playerId); }
     return true;
 }
 

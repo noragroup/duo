@@ -13,6 +13,7 @@ import {
 import { setOwnedSkins, focusSkin, DECKS } from "./skins.js";
 
 import {
+    SHOP_BUNDLES, getBundleQuote, applyBundlePurchase, isSkinOwned,
     getShopSkins,
     getSkinById,
     getPurchaseStatus,
@@ -110,6 +111,7 @@ export function initProgress({ db: database, playerId }) {
 // mode : "duo" ou "duo-no-mercy", pour les statistiques par mode (succès)
 export function handleRoomProgress(room, myId, mode) {
     if (!room || !myId) return;
+    if(mode === "duo-infinity" && room.game?.instantWinner === myId && room.gameId && room.participants?.includes(myId)) awardInfinity(room.gameId);
 
     // Tant que la partie n'est pas finie, pas de récapitulatif à l'écran
     if (room.status !== "finished") {
@@ -130,7 +132,7 @@ export function handleRoomProgress(room, myId, mode) {
         return;
     }
 
-    const duration = getServerTime() - (room.startedAt || 0);
+    const duration = room.startedAt ? (room.finishedAt || getServerTime()) - room.startedAt : 0;
     if (duration < LEVEL_CONFIG.minGameDurationMs) {
         renderGameReward({ status: "tooShort" });
         return;
@@ -149,7 +151,7 @@ export function handleRoomProgress(room, myId, mode) {
     const eliminatedCount = eliminated.length;
     const wasEliminated = eliminated.includes(myId);
 
-    awardGameEnd({ gameId, rank, totalPlayers, mode, eliminatedCount, wasEliminated })
+    awardGameEnd({ gameId, rank, totalPlayers, mode, eliminatedCount, wasEliminated, durationMs: duration })
         .then(summary => {
             if (summary) renderGameReward({ status: "rewarded", summary });
         })
@@ -158,7 +160,7 @@ export function handleRoomProgress(room, myId, mode) {
 
 // Crédite l'EXP dans Firebase. La transaction garantit qu'une même partie
 // ne peut jamais être créditée deux fois (même en rechargeant la page).
-async function awardGameEnd({ gameId, rank, totalPlayers, mode, eliminatedCount, wasEliminated }) {
+async function awardGameEnd({ gameId, rank, totalPlayers, mode, eliminatedCount, wasEliminated, durationMs }) {
     if (!db || !uid) return null;
 
     let summary = null;
@@ -168,7 +170,7 @@ async function awardGameEnd({ gameId, rank, totalPlayers, mode, eliminatedCount,
             return; // déjà crédité : on annule
         }
 
-        const applied = applyGameReward(current, { rank, totalPlayers, gameId, mode, eliminatedCount, wasEliminated });
+        const applied = applyGameReward(current, { rank, totalPlayers, gameId, mode, eliminatedCount, wasEliminated, durationMs });
 
         // Succès débloqués par cette partie (ou par les nouvelles statistiques qu'elle a produites).
         // Leur EXP peut elle-même faire franchir un niveau (et donc débloquer un skin) : c'est géré ici.
@@ -332,6 +334,17 @@ function ensureLevelsSidebar() {
 }
 
 // Carte du haut : niveau, EXP, points DUO, prochain skin
+const infinityInFlight = new Set();
+async function awardInfinity(gameId) {
+    if(!db || !uid || infinityInFlight.has(gameId) || progress.infinityGames?.[gameId]) return;
+    infinityInFlight.add(gameId);
+    try { await runTransaction(ref(db, `users/${uid}/progress`), current => {
+        const p = current || createEmptyProgress();
+        if(p.infinityGames?.[gameId]) return;
+        return {...p, infinityLevel:(p.infinityLevel || 0)+1, duoPoints:(p.duoPoints || 0)+500, infinityGames:{...(p.infinityGames || {}),[gameId]:true}};
+    }); } catch(e) { console.error("Infinité",e); } finally { infinityInFlight.delete(gameId); }
+}
+
 function renderLevelsProgress(info) {
     const card = document.getElementById("levels-progress");
     if (!card) return;
@@ -341,6 +354,7 @@ function renderLevelsProgress(info) {
     top.appendChild(el("span", "levels-progress-level", `⭐ Niveau ${info.level}`));
     top.appendChild(el("span", "levels-progress-points", `🪙 ${formatNumber(progress.duoPoints || 0)} pts DUO`));
     card.appendChild(top);
+    card.appendChild(el("div", "infinity-level", `∞ Infinité ${progress.infinityLevel || 0} · +500 points DUO par carte INFINIE`));
 
     card.appendChild(buildBar(info.ratio, "levels-progress-bar"));
     card.appendChild(el("div", "levels-progress-exp", `${formatNumber(info.expInLevel)} / ${formatNumber(info.expNeeded)} EXP`));
@@ -575,14 +589,14 @@ export function recordFriendsCount(count) {
 
 // Achète un skin avec des points DUO. La transaction vérifie le prix, le solde et le skin de
 // base (pour une variante) au moment de l'achat : impossible de dépenser deux fois les mêmes points.
-async function purchaseSkin(skinId) {
+async function purchaseSkin(skinId, bundleQuote = null) {
     if (!db || !uid) return { ok: false, error: "offline" };
 
     let outcome = { ok: false, error: "unknown" };
 
     try {
         const result = await runTransaction(ref(db, `users/${uid}/progress`), (current) => {
-            outcome = applyPurchase(current, skinId);
+            outcome = bundleQuote ? applyBundlePurchase(current, skinId, bundleQuote.price, bundleQuote.missing.map(s=>s.id).join(",")) : applyPurchase(current, skinId);
             if (!outcome.ok) return; // refusé : on annule
 
             // Un achat peut lui-même débloquer un succès (ex : "Petit investisseur",
@@ -605,6 +619,7 @@ async function purchaseSkin(skinId) {
 // BOUTIQUE : FENÊTRE (à droite de l'écran)
 // ---------------------------------------------------------------------------
 
+let shopCategory = "general";
 let confirmSkinId = null;   // article en attente de confirmation d'achat
 let confirmTimer = null;
 let purchasingSkinId = null; // achat en cours (évite le double clic)
@@ -669,7 +684,10 @@ function ensureShopSidebar() {
     const body = el("div", "");
     body.id = "shop-sidebar-body";
 
-    panel.append(header, balance, body);
+    const tabs = el("div", "");
+    tabs.id = "shop-tabs";
+    tabs.setAttribute("role", "tablist");
+    panel.append(header, balance, tabs, body);
     sidebar.append(toggle, panel);
     document.body.appendChild(sidebar);
 
@@ -723,7 +741,7 @@ function buildShopItem(skin) {
 
         const buy = el("button", "shop-button shop-buy", busy ? "Achat…" : confirming ? "Confirmer l'achat" : "Acheter");
         buy.type = "button";
-        buy.disabled = busy;
+        buy.disabled = !!purchasingSkinId;
         if (confirming) buy.classList.add("confirm");
 
         buy.addEventListener("click", async () => {
@@ -762,6 +780,34 @@ function buildShopItem(skin) {
     return item;
 }
 
+function buildBundleItem(bundle) {
+    const q=getBundleQuote(progress,bundle.id);
+    const item=el("div","shop-item shop-bundle");
+    item.appendChild(el("div","shop-item-name",bundle.name));
+    item.appendChild(el("div","skin-description",`${q.available.length}/4 paquets disponibles · remise de 10 %`));
+    const grid=el("div","shop-bundle-grid");
+    q.slots.forEach((skin,i)=>{
+        const tile=el("div","shop-bundle-slot");
+        tile.appendChild(el("strong","",Object.values(DECKS)[i].name));
+        if(skin){const img=el("img","");img.src=skin.folder+skin.preview[0]+"."+(skin.extension||"webp");img.alt=skin.name;img.onerror=()=>img.remove();tile.appendChild(img);}
+        tile.appendChild(el("span","",!skin?"À venir":isSkinOwned(progress,skin)?"✓ Possédé":`${skin.price} pts`));
+        grid.appendChild(tile);
+    });
+    item.appendChild(grid);
+    const key="bundle:"+bundle.id+":"+q.price+":"+q.missing.map(s=>s.id).join(",");
+    const buy=el("button","shop-button shop-buy",!q.missing.length?"Tous les paquets disponibles sont possédés":q.blocked?"Prérequis manquant":(progress.duoPoints||0)<q.price?`Il te manque ${q.price-(progress.duoPoints||0)} pts`:confirmSkinId===key?`Confirmer · ${q.price} pts`:`Acheter l'ensemble · ${q.price} pts`);
+    buy.type="button";buy.disabled=!!purchasingSkinId||!q.missing.length||q.blocked||(progress.duoPoints||0)<q.price;
+    item.appendChild(el("div","skin-description",`Prix individuel restant : ${q.subtotal} pts · économie : ${q.subtotal-q.price} pts`));
+    buy.onclick=async()=>{
+        if(confirmSkinId!==key){resetPurchaseConfirmation();confirmSkinId=key;confirmTimer=setTimeout(()=>{resetPurchaseConfirmation();renderShop();},4000);renderShop();return;}
+        resetPurchaseConfirmation();purchasingSkinId=key;renderShop();
+        const result=await purchaseSkin(bundle.id,q);purchasingSkinId=null;
+        if(result.ok){showNotice(`✅ ${bundle.name} achetée !`);focusSkin(result.summary.skinId);if(result.achievements?.length)showAchievementNotice(result.achievements);}else showNotice("Achat impossible : vérifie le prix et ton solde.");
+        renderShop();
+    };
+    item.appendChild(buy);return item;
+}
+
 function renderShop() {
     const balance = document.getElementById("shop-balance");
     const body = document.getElementById("shop-sidebar-body");
@@ -775,31 +821,26 @@ function renderShop() {
     const previousScroll = body.scrollTop;
     body.innerHTML = "";
 
-    const shopSkins = getShopSkins();
-    if (shopSkins.length === 0) {
-        body.appendChild(el("p", "shop-empty", "La boutique est vide pour le moment."));
-        return;
+    const tabs = document.getElementById("shop-tabs");
+    tabs.replaceChildren();
+    for (const [id,name] of [["general","Général"],...Object.entries(DECKS).map(([id,d])=>[id,d.name])]) {
+        const tab=el("button","shop-tab",name); tab.type="button";
+        tab.setAttribute("role","tab"); tab.setAttribute("aria-selected",String(shopCategory===id));
+        tab.addEventListener("click",()=>{shopCategory=id;resetPurchaseConfirmation();body.scrollTop=0;renderShop();});
+        tabs.appendChild(tab);
     }
-
-    // Les articles déjà achetés quittent la boutique : on les retrouve dans Personnalisation
-    const forSale = shopSkins.filter(skin => getPurchaseStatus(progress, skin).status !== "owned");
-    const ownedCount = shopSkins.length - forSale.length;
-
-    // Un bloc par jeu, articles du moins cher au plus cher
-    Object.entries(DECKS).forEach(([deckId, deck]) => {
-        const items = forSale
-            .filter(skin => skin.deck === deckId)
-            .sort((a, b) => (a.price || 0) - (b.price || 0));
-        if (items.length === 0) return;
-
-        const section = el("section", "shop-deck");
-        section.appendChild(el("h3", "shop-deck-title", `Paquets ${deck.name}`));
-        items.forEach(skin => section.appendChild(buildShopItem(skin)));
+    const shopSkins = getShopSkins();
+    const ownedCount = shopSkins.filter(s=>isSkinOwned(progress,s)).length;
+    if (shopCategory === "general") {
+        body.appendChild(el("h3","shop-deck-title","Ensembles de paquets"));
+        SHOP_BUNDLES.forEach(bundle=>body.appendChild(buildBundleItem(bundle)));
+    } else {
+        const items=shopSkins.filter(s=>s.deck===shopCategory && !isSkinOwned(progress,s)).sort((a,b)=>a.price-b.price);
+        const section=el("section","shop-deck shop-catalog-grid");
+        items.forEach(s=>section.appendChild(buildShopItem(s)));
+        body.appendChild(el("h3","shop-deck-title",`Paquets ${DECKS[shopCategory].name}`));
         body.appendChild(section);
-    });
-
-    if (forSale.length === 0) {
-        body.appendChild(el("p", "shop-empty", "🎉 Tu as tout acheté ! Retrouve tes paquets dans Personnalisation."));
+        if (!items.length) body.appendChild(el("p","shop-empty","Aucun nouveau paquet disponible pour le moment."));
     }
 
     if (ownedCount > 0) {
@@ -1042,6 +1083,7 @@ function renderGameReward(result) {
     const totalExp = s.reward.total + achievementExp;
 
     addRow("🎴 Partie jouée", `+${s.reward.played} EXP`);
+    if (s.reward.durationBonus > 0) addRow("⏱️ Durée de partie", `+${s.reward.durationBonus} EXP`);
     if (s.reward.placeBonus > 0) {
         addRow(getPlaceLabel(s.rank, s.totalPlayers), `+${s.reward.placeBonus} EXP`);
     }
