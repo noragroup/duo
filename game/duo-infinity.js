@@ -98,7 +98,7 @@ const CONFIG = {
             "colorMode": "wild",
             "color": null,
             "value": null,
-            "copies": 4,
+            "copies": 2,
             "description": "",
             "effects": [
                 {
@@ -121,7 +121,7 @@ const CONFIG = {
             "colorMode": "wild",
             "color": null,
             "value": null,
-            "copies": 4,
+            "copies": 1,
             "description": "",
             "effects": [
                 {
@@ -144,7 +144,7 @@ const CONFIG = {
             "colorMode": "wild",
             "color": null,
             "value": null,
-            "copies": 4,
+            "copies": 1,
             "description": "",
             "effects": [
                 {
@@ -213,7 +213,7 @@ const CONFIG = {
             "colorMode": "wild",
             "color": null,
             "value": null,
-            "copies": 4,
+            "copies": 2,
             "description": "",
             "effects": [
                 {
@@ -236,7 +236,7 @@ const CONFIG = {
             "colorMode": "wild",
             "color": null,
             "value": null,
-            "copies": 4,
+            "copies": 1,
             "description": "",
             "effects": [
                 {
@@ -669,7 +669,7 @@ const CONFIG = {
         {
             "label": "+4 COULEUR",
             "type": "draw4_color",
-            "copies": 2,
+            "copies": 1,
             "enabled": true,
             "wild": false,
             "imageId": "draw4"
@@ -677,7 +677,7 @@ const CONFIG = {
         {
             "label": "+4 WILD",
             "type": "draw4",
-            "copies": 4,
+            "copies": 2,
             "enabled": true,
             "wild": true,
             "imageId": "draw4"
